@@ -639,6 +639,66 @@ describe('CRM Order Creation & Manual Order Placement (e2e)', () => {
       expect(response.body.pagination).toBeDefined();
     });
 
+    it('should sync products from Shopify catalog without duplicates (POST /api/v1/products/sync)', async () => {
+      const mockShopifyProducts = [
+        {
+          id: '9001001',
+          title: 'Catalog Wireless Mouse',
+          sku: 'MOUSE-WL-01',
+          price: 29.99,
+          variantId: '4001001',
+          variants: [],
+        },
+        {
+          id: '9001002',
+          title: 'Catalog Mechanical Keyboard',
+          sku: 'KB-MECH-02',
+          price: 89.5,
+          variantId: '4001002',
+          variants: [],
+        },
+      ];
+
+      jest.spyOn(shopifyApiService, 'fetchProducts').mockResolvedValueOnce(mockShopifyProducts);
+
+      const firstSync = await request(httpServer)
+        .post('/api/v1/products/sync')
+        .set('Authorization', `Bearer ${adminAccessToken}`)
+        .expect(200);
+
+      expect(firstSync.body.success).toBe(true);
+      expect(firstSync.body.stats.totalFetched).toBe(2);
+      expect(firstSync.body.stats.created).toBe(2);
+
+      // Re-run sync with updated SKU to verify idempotent upsert (no duplicates)
+      jest.spyOn(shopifyApiService, 'fetchProducts').mockResolvedValueOnce([
+        {
+          ...mockShopifyProducts[0],
+          sku: 'MOUSE-WL-01-V2',
+        },
+        mockShopifyProducts[1],
+      ]);
+
+      const secondSync = await request(httpServer)
+        .post('/api/v1/products/sync')
+        .set('Authorization', `Bearer ${adminAccessToken}`)
+        .expect(200);
+
+      expect(secondSync.body.success).toBe(true);
+      expect(secondSync.body.stats.created).toBe(0);
+      expect(secondSync.body.stats.updated).toBe(2);
+
+      const savedMouse = await db.Product.findOne({ where: { shopifyProductId: '9001001' } });
+      expect(savedMouse).not.toBeNull();
+      expect(savedMouse.sku).toBe('MOUSE-WL-01-V2');
+    });
+
+    it('should reject unauthorized product sync without JWT (401)', async () => {
+      await request(httpServer)
+        .post('/api/v1/products/sync')
+        .expect(401);
+    });
+
     it('should retrieve single order details with customer and items (GET /api/v1/orders/:id)', async () => {
       const existingOrder = await db.Order.findOne({
         order: [['createdAt', 'DESC']],

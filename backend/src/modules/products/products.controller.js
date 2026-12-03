@@ -1,6 +1,7 @@
 const {
   Controller,
   Get,
+  Post,
   Query,
   Param,
   UseGuards,
@@ -11,6 +12,8 @@ const {
 } = require('@nestjs/common');
 const { ProductsService } = require('./products.service');
 const { JwtAuthGuard } = require('../../common/guards/jwt-auth.guard');
+const { RolesGuard } = require('../../common/guards/roles.guard');
+const { Roles } = require('../../common/decorators/roles.decorator');
 
 @Controller('products')
 @UseGuards(JwtAuthGuard)
@@ -18,6 +21,18 @@ const { JwtAuthGuard } = require('../../common/guards/jwt-auth.guard');
 class ProductsController {
   constructor(productsService) {
     this.productsService = productsService;
+  }
+
+  /**
+   * Sync product catalog directly from connected Shopify store (ADMIN only)
+   * POST /api/v1/products/sync
+   */
+  @Post('sync')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @HttpCode(HttpStatus.OK)
+  async syncProducts() {
+    return this.productsService.syncFromShopify();
   }
 
   @Get()

@@ -213,6 +213,10 @@ export const productsApi = {
     const response = await apiClient.get(`/products/${id}`);
     return response.data;
   },
+  sync: async () => {
+    const response = await apiClient.post('/products/sync');
+    return response.data;
+  },
 };
 
 export default apiClient;

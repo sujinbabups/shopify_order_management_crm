@@ -60,16 +60,23 @@ class ShopifyApiService {
     const url = `https://${shopDomain}/admin/api/${this.config.apiVersion}${cleanEndpoint}`;
 
     try {
-      const response = await axios({
+      const upperMethod = (method || 'GET').toUpperCase();
+      const headers = {
+        'X-Shopify-Access-Token': accessToken,
+      };
+      const requestConfig = {
         url,
-        method,
-        data,
-        headers: {
-          'X-Shopify-Access-Token': accessToken,
-          'Content-Type': 'application/json',
-        },
+        method: upperMethod,
+        headers,
         timeout: 15000,
-      });
+      };
+
+      if (data !== null && data !== undefined && upperMethod !== 'GET' && upperMethod !== 'HEAD') {
+        headers['Content-Type'] = 'application/json';
+        requestConfig.data = data;
+      }
+
+      const response = await axios(requestConfig);
 
       return {
         data: response.data,
@@ -354,32 +361,51 @@ class ShopifyApiService {
   }
 
   /**
-   * Fetch products from Shopify catalog
+   * Fetch products from Shopify catalog (supports pagination via since_id)
    */
-  async fetchProducts(shopDomain, accessToken, { limit = 50 } = {}) {
-    const { data } = await this.restRequest(
-      shopDomain,
-      accessToken,
-      `/products.json?limit=${limit}`
-    );
-    const rawProducts = data?.products || [];
+  async fetchProducts(shopDomain, accessToken, { limit = 50, fetchAll = false } = {}) {
+    const pageLimit = Math.max(1, Math.min(250, parseInt(limit, 10) || 50));
+    const maxPages = fetchAll ? 10 : 1;
+    const allProducts = [];
+    let sinceId = null;
 
-    return rawProducts.map((p) => {
-      const firstVariant = p.variants?.[0];
-      return {
-        id: String(p.id),
-        title: p.title,
-        sku: firstVariant?.sku || null,
-        price: parseFloat(firstVariant?.price || 0),
-        variantId: firstVariant ? String(firstVariant.id) : null,
-        variants: (p.variants || []).map((v) => ({
-          id: String(v.id),
-          title: v.title,
-          sku: v.sku,
-          price: parseFloat(v.price || 0),
-        })),
-      };
-    });
+    for (let page = 0; page < maxPages; page++) {
+      let endpoint = `/products.json?limit=${pageLimit}`;
+      if (sinceId) {
+        endpoint += `&since_id=${sinceId}`;
+      }
+
+      const { data } = await this.restRequest(shopDomain, accessToken, endpoint);
+      const rawProducts = data?.products || [];
+      if (rawProducts.length === 0) {
+        break;
+      }
+
+      for (const p of rawProducts) {
+        const firstVariant = p.variants?.[0];
+        allProducts.push({
+          id: String(p.id),
+          title: p.title,
+          sku: firstVariant?.sku || null,
+          price: parseFloat(firstVariant?.price || 0),
+          variantId: firstVariant ? String(firstVariant.id) : null,
+          variants: (p.variants || []).map((v) => ({
+            id: String(v.id),
+            title: v.title,
+            sku: v.sku,
+            price: parseFloat(v.price || 0),
+          })),
+        });
+      }
+
+      if (!fetchAll || rawProducts.length < pageLimit) {
+        break;
+      }
+
+      sinceId = rawProducts[rawProducts.length - 1].id;
+    }
+
+    return allProducts;
   }
 
   /**

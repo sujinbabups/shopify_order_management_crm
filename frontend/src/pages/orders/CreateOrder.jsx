@@ -40,6 +40,8 @@ export const CreateOrder = () => {
 
   // UI status
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSyncingProducts, setIsSyncingProducts] = useState(false);
+  const [syncMessage, setSyncMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const [createdOrder, setCreatedOrder] = useState(null);
@@ -50,7 +52,7 @@ export const CreateOrder = () => {
       try {
         const [custRes, prodRes] = await Promise.all([
           customersApi.list({ limit: 50 }),
-          productsApi.list({ limit: 50 }),
+          productsApi.list({ limit: 100 }),
         ]);
         setExistingCustomers(custRes.data || []);
         setAvailableProducts(prodRes.data || []);
@@ -61,6 +63,27 @@ export const CreateOrder = () => {
 
     loadInitialData();
   }, []);
+
+  const handleSyncProducts = async () => {
+    setIsSyncingProducts(true);
+    setErrorMessage('');
+    setSyncMessage('');
+
+    try {
+      const syncRes = await productsApi.sync();
+      const prodRes = await productsApi.list({ limit: 100 });
+      setAvailableProducts(prodRes.data || []);
+      setSyncMessage(
+        syncRes.message || `Synced ${syncRes.stats?.totalFetched || 0} products from Shopify`
+      );
+    } catch (err) {
+      setErrorMessage(
+        err.response?.data?.message || err.message || 'Failed to sync products from Shopify'
+      );
+    } finally {
+      setIsSyncingProducts(false);
+    }
+  };
 
   // Handle existing customer selection
   const handleSelectCustomer = (e) => {
@@ -416,20 +439,38 @@ export const CreateOrder = () => {
 
               {/* Section B: Line Items */}
               <div className="stat-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
                   <h2 style={{ fontSize: '1.15rem', fontWeight: 700, color: '#0f172a' }}>
                     2. Products & Line Items
                   </h2>
-                  <button
-                    type="button"
-                    onClick={handleAddLineItem}
-                    className="btn-secondary"
-                    style={{ fontSize: '0.8rem' }}
-                    disabled={isSubmitting}
-                  >
-                    + Add Product
-                  </button>
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    {user?.role === 'ADMIN' && (
+                      <button
+                        type="button"
+                        onClick={handleSyncProducts}
+                        className="btn-secondary"
+                        style={{ fontSize: '0.8rem' }}
+                        disabled={isSubmitting || isSyncingProducts}
+                      >
+                        {isSyncingProducts ? 'Syncing...' : 'Sync Shopify Products'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleAddLineItem}
+                      className="btn-secondary"
+                      style={{ fontSize: '0.8rem' }}
+                      disabled={isSubmitting}
+                    >
+                      + Add Product
+                    </button>
+                  </div>
                 </div>
+                {syncMessage && (
+                  <div className="alert alert-success" style={{ marginBottom: '12px' }}>
+                    {syncMessage}
+                  </div>
+                )}
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                   {lineItems.map((item, idx) => (

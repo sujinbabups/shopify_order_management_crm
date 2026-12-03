@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
-import { shopifyApi, webhooksApi } from '../../services/api';
+import { shopifyApi, webhooksApi, productsApi } from '../../services/api';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { Alert } from '../../components/common/Alert';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
@@ -16,8 +16,10 @@ export const ShopifyIntegration = () => {
   const [isConnecting, setIsConnecting] = useState(false);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [isSyncingProducts, setIsSyncingProducts] = useState(false);
 
   const [importStats, setImportStats] = useState(null);
+  const [productSyncStats, setProductSyncStats] = useState(null);
   const [importHistory, setImportHistory] = useState([]);
   const [webhookSummary, setWebhookSummary] = useState(null);
   const [webhookEvents, setWebhookEvents] = useState([]);
@@ -143,6 +145,28 @@ export const ShopifyIntegration = () => {
       );
     } finally {
       setIsImporting(false);
+    }
+  };
+
+  const handleSyncProducts = async () => {
+    setIsSyncingProducts(true);
+    setErrorMessage('');
+    setSuccessMessage('');
+    setProductSyncStats(null);
+
+    try {
+      const response = await productsApi.sync();
+      setProductSyncStats(response.stats);
+      setSuccessMessage(
+        response.message ||
+          `Synced ${response.stats?.totalFetched || 0} products (${response.stats?.created || 0} new, ${response.stats?.updated || 0} updated)`
+      );
+    } catch (err) {
+      setErrorMessage(
+        err.response?.data?.message || err.message || 'Failed to sync products from Shopify'
+      );
+    } finally {
+      setIsSyncingProducts(false);
     }
   };
 
@@ -322,23 +346,53 @@ export const ShopifyIntegration = () => {
                   </p>
                 </div>
                 {isAdmin && (
-                  <button
-                    onClick={handleImportOrders}
-                    disabled={isImporting}
-                    className="btn-primary"
-                    style={{ width: 'auto' }}
-                  >
-                    {isImporting ? (
-                      <>
-                        <LoadingSpinner />
-                        <span>Synchronizing Orders...</span>
-                      </>
-                    ) : (
-                      'Sync Orders Now'
-                    )}
-                  </button>
+                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                    <button
+                      onClick={handleSyncProducts}
+                      disabled={isSyncingProducts || isImporting}
+                      className="btn-secondary"
+                      style={{ width: 'auto' }}
+                    >
+                      {isSyncingProducts ? (
+                        <>
+                          <LoadingSpinner primary />
+                          <span>Syncing Products...</span>
+                        </>
+                      ) : (
+                        'Sync Products'
+                      )}
+                    </button>
+                    <button
+                      onClick={handleImportOrders}
+                      disabled={isImporting || isSyncingProducts}
+                      className="btn-primary"
+                      style={{ width: 'auto' }}
+                    >
+                      {isImporting ? (
+                        <>
+                          <LoadingSpinner />
+                          <span>Synchronizing Orders...</span>
+                        </>
+                      ) : (
+                        'Sync Orders Now'
+                      )}
+                    </button>
+                  </div>
                 )}
               </div>
+
+              {productSyncStats && (
+                <div style={{ marginTop: '12px', marginBottom: '20px', padding: '14px 16px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                  <div style={{ fontSize: '0.875rem', fontWeight: 700, color: '#0f172a', marginBottom: '6px' }}>
+                    Latest Product Catalog Sync
+                  </div>
+                  <div style={{ fontSize: '0.85rem', color: '#475569', display: 'flex', gap: '20px', flexWrap: 'wrap' }}>
+                    <span>Total Fetched: <strong>{productSyncStats.totalFetched}</strong></span>
+                    <span style={{ color: '#047857' }}>New Created: <strong>+{productSyncStats.created}</strong></span>
+                    <span style={{ color: '#0369a1' }}>Updated: <strong>{productSyncStats.updated}</strong></span>
+                  </div>
+                </div>
+              )}
 
               {/* Import Progress Indicator */}
               {isImporting && (
